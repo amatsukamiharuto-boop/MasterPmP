@@ -69,11 +69,14 @@ bool _patchGradle() {
   final pattern = RegExp(r'minSdk(?:Version)?\s*=?\s*(?:flutter\.minSdkVersion|\d+)');
   text = text.replaceFirst(pattern, isKts ? 'minSdk = 26' : 'minSdkVersion 26');
 
-  if (isKts && !text.contains(_signingMarker)) {
-    text = '$text\n$_ktsSigningBlock';
+  final hasKeyFile = File('android/key.properties').existsSync();
+  if (!hasKeyFile) {
+    stdout.writeln('android/key.properties tidak ada: APK ditandatangani key debug.');
   } else if (!isKts) {
     stdout.writeln('Catatan: template Groovy terdeteksi; signing otomatis '
         'tidak diterapkan (APK ditandatangani key debug).');
+  } else if (!text.contains(_signingMarker)) {
+    text = '$text\n$_ktsSigningBlock';
   }
   file.writeAsStringSync(text);
 
@@ -105,24 +108,24 @@ void _patchWindowsTitle() {
 }
 
 const String _ktsSigningBlock = '''
-$_signingMarker (otomatis dari android/key.properties bila ada)
-val masterPmpKeyFile = rootProject.file("key.properties")
-if (masterPmpKeyFile.exists()) {
-    val masterPmpKeyProps = java.util.Properties()
-    masterPmpKeyFile.inputStream().use { masterPmpKeyProps.load(it) }
-    android {
-        signingConfigs {
-            create("masterpmpRelease") {
-                keyAlias = masterPmpKeyProps.getProperty("keyAlias")
-                keyPassword = masterPmpKeyProps.getProperty("keyPassword")
-                storeFile = file(masterPmpKeyProps.getProperty("storeFile"))
-                storePassword = masterPmpKeyProps.getProperty("storePassword")
-            }
+$_signingMarker (hanya ditambahkan bila android/key.properties ada)
+val masterPmpKeyProps: Map<String, String> = rootProject.file("key.properties")
+    .readLines()
+    .filter { it.contains("=") }
+    .associate { it.substringBefore("=").trim() to it.substringAfter("=").trim() }
+
+android {
+    signingConfigs {
+        create("masterpmpRelease") {
+            keyAlias = masterPmpKeyProps["keyAlias"]
+            keyPassword = masterPmpKeyProps["keyPassword"]
+            storeFile = file(masterPmpKeyProps.getValue("storeFile"))
+            storePassword = masterPmpKeyProps["storePassword"]
         }
-        buildTypes {
-            getByName("release") {
-                signingConfig = signingConfigs.getByName("masterpmpRelease")
-            }
+    }
+    buildTypes {
+        getByName("release") {
+            signingConfig = signingConfigs.getByName("masterpmpRelease")
         }
     }
 }
